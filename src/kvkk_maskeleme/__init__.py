@@ -1,4 +1,4 @@
-__version__ = "0.1.0"
+__version__ = "0.5.0"
 
 from .kimlik import iban_gecerli, tc_kimlik_gecerli, vkn_gecerli
 from .maskeleme import SizintiHatasi, Sonuc, dogrula_temiz, geri_al, maskele
