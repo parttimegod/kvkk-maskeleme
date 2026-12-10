@@ -1,27 +1,27 @@
 # kvkk-maskeleme
 
-A Python library and CLI for masking supported identifiers in Turkish
-documents. The default path uses patterns, check digits and nearby field
-labels. An optional Ollama provider adds names, addresses and organisations.
+[![test](https://github.com/parttimegod/kvkk-maskeleme/actions/workflows/test.yml/badge.svg)](https://github.com/parttimegod/kvkk-maskeleme/actions/workflows/test.yml) [![python](https://img.shields.io/badge/python-3.11%2B-blue)](https://www.python.org/) [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-The CLI leaves names and free-text addresses unchanged. For example:
+I work as a court clerk. Turkish documents carry a lot of identifiers: TC identity numbers, tax numbers, IBANs, phone numbers. Before a document like that can be shared, they have to come out.
+
+A pattern alone is not enough, because most numbers of the right length are not identifiers. kvkk-maskeleme verifies the check digits where a format has them, replaces each value with a placeholder, and scans its own output for anything left behind. Names and addresses cannot be found by pattern, so the library can also call an optional local model for those.
+
+The CLI uses patterns only and has no model option, so it leaves names and free-text addresses unchanged:
 
 ```text
-Input:  Deniz Çelik — telefon: 0532 000 00 00; e-posta: kisi@example.test
-Output: Deniz Çelik — telefon: <TELEFON_1>; e-posta: <EPOSTA_1>
+Input:  Deniz Çelik, telefon: 0532 000 00 00; e-posta: kisi@example.test
+Output: Deniz Çelik, telefon: <TELEFON_1>; e-posta: <EPOSTA_1>
 ```
-
-This is reversible masking. The output still needs review before it is
-shared: context and unsupported identifiers can identify someone.
 
 ## Run
 
-Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/). The core library
-and CLI use the standard library.
+Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/). The core library and CLI use only the standard library.
 
 ```bash
-uvx --from git+https://github.com/parttimegod/kvkk-maskeleme kvkk-maskeleme demo.txt
+echo "Deniz Çelik, telefon: 0532 000 00 00; e-posta: kisi@example.test" | uvx --from git+https://github.com/parttimegod/kvkk-maskeleme kvkk-maskeleme
 ```
+
+With no file argument the CLI reads stdin.
 
 For a checkout:
 
@@ -32,9 +32,7 @@ uv sync --locked --all-extras
 uv run kvkk-maskeleme demo.txt -o masked.txt
 ```
 
-Masked text goes to stdout or `-o`; counts and warnings go to stderr.
-Files use UTF-8. [demo.txt](demo.txt) is a generated court-document example.
-Its name, court and case number remain visible in the default output.
+In masking mode, masked text goes to stdout or to `-o`, and counts and warnings go to stderr. With `--sadece-incele`, the report goes to stdout. Files use UTF-8. [demo.txt](demo.txt) is a generated court-document example. Its name, court and case number remain visible in the default output.
 
 ## Detection scope
 
@@ -42,25 +40,16 @@ Its name, court and case number remain visible in the default output.
 | --- | --- |
 | TC, VKN | Number patterns and check digits; separator tolerance and limited OCR repair |
 | IBAN | Turkish IBAN pattern and mod-97; spaces, dots and hyphens |
-| Card | 16-digit pattern and Luhn |
+| Card | 16-digit pattern and Luhn check |
 | Phone | Turkish mobile-number formats |
 | Plate | Turkish province codes and uppercase plate letters |
 | Email | Address pattern |
 | Passport, birth date, SGK | Value immediately following a recognised field label |
 | Name, address, organisation | Optional model, with surname and address heuristics |
 
-A valid check digit filters candidates; it does not prove that a number
-was issued to someone. Invalid checksums and unsupported formats can remain.
+Repeated values with the same type and spelling share a placeholder. Numbering starts again for each call and skips placeholders already in the input. Different spellings, and a full name versus a surname, get separate placeholders.
 
-Repeated values with the same type and spelling share a placeholder.
-Numbering starts per call and skips placeholders already present in the
-input. Different spellings and a full name versus a surname are separate
-values.
-
-After replacement, the same pattern detector scans the output.
-`SizintiHatasi` is raised if it finds a remaining supported pattern.
-This catches some replacement failures and shares the detector's blind
-spots; it does not recheck the model's name/address findings.
+After replacement, the same pattern detector scans the output, and `SizintiHatasi` is raised if it finds a remaining supported pattern. This catches some replacement failures, but it shares the detector's blind spots and does not recheck name or address findings from the model.
 
 ## Library and model
 
@@ -73,11 +62,9 @@ print(result.metin)
 assert geri_al(result.metin, result.eslesme) == original
 ```
 
-`result.eslesme` contains the original values. The CLI writes that map
-only when `--esleme mapping.json` is supplied. Keep it separate from any
-shared output.
+`result.eslesme` maps each placeholder back to its original value, which is what makes the masking reversible. The CLI writes that map only when `--esleme mapping.json` is given. The map holds personal data, so keep it apart from any shared output.
 
-The model path requires an Ollama server and an installed model:
+The model path needs an Ollama server with an installed model:
 
 ```python
 from kvkk_maskeleme import OllamaSaglayici, maskele
@@ -87,51 +74,30 @@ result = maskele(original, saglayici=provider)
 print(result.uydurma, result.model_bicim_hatasi)
 ```
 
-The provider sends the document to its configured address, which defaults
-to localhost. It asks for verbatim expressions, then locates them in the
-source. Expressions absent from the source are discarded and reported.
-Malformed JSON sets `model_bicim_hatasi`; a result can still contain only
-pattern findings. Check that flag before relying on the model path.
+The provider sends the document to its configured address, which defaults to localhost. It asks the model for verbatim expressions and then locates each one in the source. Expressions that do not appear in the source are discarded and reported in `uydurma`. Malformed JSON sets `model_bicim_hatasi`, and the result then contains only pattern findings.
 
-See [DESIGN.md](DESIGN.md) for overlap rules and the surname/address
-heuristics.
+See [DESIGN.md](DESIGN.md) for overlap rules and the surname and address heuristics.
 
 ## Special-category review
 
-`incele` flags dictionary matches, and optionally model findings, for
-health, convictions, religion and other special-category topics. It does
-not remove those passages. A category is a review hint, not a legal
-determination; no findings does not establish that the document is clear.
+`incele` flags dictionary matches and, when a provider is given, model findings. The topics are health, convictions, religion and other special-category subjects. It does not remove those passages. A category is a review hint, not a legal determination. No findings does not establish that a document is clear.
 
 ```bash
 uv run kvkk-maskeleme demo.txt --sadece-incele --json
 uv run kvkk-maskeleme demo.txt --kati -o masked.txt
 ```
 
-Exit codes are `0` for a completed operation, `1` for a masking verification
-failure, and `2` when `--kati` finds special-category indicators.
-In masking mode, `--kati` writes the masked output before returning `2`.
-A script using this flag must check the exit code before using the file.
-
-Deleting the restore map alone does not establish anonymisation; the rest
-of the document and other available data still matter. The
-[KVKK Authority's explanation](https://www.kvkk.gov.tr/Icerik/8363/Kisisel-Verilerin-Silinmesi-Yok-Edilmesi-Veya-Anonim-Hale-Getirilmesi)
-describes anonymisation in terms of whether a person can still be
-identified. This tool does not assess that risk.
+Exit codes are `0` for a completed operation, `1` for a masking verification failure or an input error, and `2` when `--kati` finds special-category indicators. Argument errors from argparse also exit with `2`, so check the message as well as the code. In masking mode, `--kati` writes the masked output before it returns `2`, so a script must check the exit code before using the file.
 
 ## Local HTTP API
 
-The optional FastAPI adapter exposes `POST /mask` with the default pattern
-layer:
+The optional FastAPI adapter exposes `POST /mask`. It uses the pattern layer only.
 
 ```bash
 uv run --locked --extra api uvicorn kvkk_maskeleme.api:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-It returns masked text, occurrence counts, category flags and
-`manual_review_required: true`. It omits the restore map and limits input
-to 100,000 characters and a 1 MiB body. [API.md](API.md) has the request
-format and error behaviour.
+A successful response contains `masked_text`, `counts`, `special_categories` and `manual_review_required`, which is always `true`. Errors return a body with a single `error` field. The response omits the restore map. Input is limited to 100,000 characters and a 1 MiB body. [API.md](API.md) describes the request format and error behaviour.
 
 ## Evaluation and tests
 
@@ -141,14 +107,38 @@ uv run --locked --extra api ruff check .
 uv run python -c 'from kvkk_maskeleme.olcum import calistir; print(calistir(20).tablo())'
 ```
 
-The generated corpus exercises eleven document templates. Identifier
-recall requires an exact type, position and value match. The clean-text
-false-positive count covers special-category flags only.
+The generated corpus exercises eleven document templates, built by `src/kvkk_maskeleme/sentetik.py`. Identifier recall requires an exact match on type, position and value. The clean-text false-positive count covers special-category flags only.
 
-[MEASUREMENT.md](MEASUREMENT.md) records the scope and results. In the
-separate eight-sentence special-category test set, seven cases remain
-expected failures. Generated-corpus success should be read alongside those
-misses. CI uses fake model responses; live Ollama evaluation is separate.
+[MEASUREMENT.md](MEASUREMENT.md) records the scope and results. The separate eight-sentence special-category test set has seven expected failures, so read the generated-corpus results alongside those misses. CI uses fake model responses; live Ollama evaluation is run separately.
+
+## Limits
+
+- Masked output still needs review before it is shared. Context and unsupported identifiers can identify someone.
+- Names and free-text addresses are found only through the optional model, which the CLI and the HTTP adapter do not use.
+- The generated corpus comes from the tool's own templates, so its scores show how the tool handles those templates, not real documents.
+- Phone detection covers Turkish mobile-number formats. Card detection covers 16-digit numbers only.
+- Passport, birth date and SGK values are found only directly after a recognised label. Unlabelled values can be missed.
+- Check digits show that a number is well formed, not who it belongs to. Invalid checksums and unsupported formats can remain in the output.
+- Surname spreading cannot tell apart different people or places that share a word.
+- Address extension covers only supported street and number chains.
+- Case numbers and incident details can identify a person. The tool does no risk assessment for them.
+- Special-category detection matches dictionary roots and cannot recognise paraphrases.
+- Deleting the restore map alone does not make data anonymous. The rest of the document and other available data still matter. The [KVKK Authority's explanation](https://www.kvkk.gov.tr/Icerik/8363/Kisisel-Verilerin-Silinmesi-Yok-Edilmesi-Veya-Anonim-Hale-Getirilmesi) describes anonymisation in terms of whether a person can still be identified. This tool does not assess that risk.
+- The HTTP adapter has no authentication, multi-user support or deployment settings. Use it locally.
+- Model format errors are reported through `model_bicim_hatasi`. The library does not stop your pipeline for you.
+
+## Roadmap
+
+- Measure identifier precision and name/address false positives separately. Clean-text checks currently count only special-category flags.
+- Build a wider special-category test set, with varied wording and clean counter-examples, before adding dictionary terms.
+- Re-measure model results with position-based scoring. Older figures cannot be compared directly with new reports.
+- Measure OCR damage on a real scanned dataset, used under terms that allow it. Synthetic damage does not match real scan distributions.
+- Add an option that writes no file when `--kati` finds indicators, and a clearer way for callers to stop on model format errors.
+- Consider a PyPI release and an MCP adapter, but only if there is demand.
+
+## How this was built
+
+AI coding agents wrote most of the code under my direction. I decided what the tool should detect and accepted or rejected each change.
 
 ## License
 

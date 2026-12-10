@@ -18,7 +18,7 @@ ayıramıyor).
 
 Bu, sözlüğün hatalı olduğu anlamına gelmiyor; sözlük kelime köküyle
 çalışıyor, eş anlamlı ya da dolaylı anlatımı tanıyamaz. Asıl önemli
-olan, bu sınırın README/SONRA.md'de açıkça yazılı olması ve %100
+olan, bu sınırın README'de açıkça yazılı olması ve %100
 rakamının olduğundan iyi görünmemesi. Kaçan cümleler burada
 xfail(strict=True) ile işaretli: iddia zayıflatılmadı, yalnızca bilinen
 bir eksiklik olarak kayda geçti. Biri bu kökleri genişletip cümleyi
